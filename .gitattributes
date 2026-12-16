@@ -1,0 +1,3 @@
+* text=auto
+# bash refuses CRLF scripts; Windows clones with core.autocrlf=true would otherwise get them
+*.sh text eol=lf

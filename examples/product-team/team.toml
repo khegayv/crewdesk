@@ -1,0 +1,114 @@
+# A six-seat team. Seats live in seats/*.md (frontmatter = config, body = job posting).
+
+[team]
+name = "product-team"
+chief = "CHIEF"
+ops = "OPS"
+checker = "CHECKER"
+default_owner = "MISC"
+max_failures = 2            # the same work failing twice goes to Blocked; more retries will not help
+max_questions = 2           # a card that still asks after two answers goes to Blocked
+approval_ttl_minutes = 10   # background (routine) approvals expire: a 3 a.m. job stops at a draft
+default_model = "anthropic/claude-sonnet-5-5"   # any model OMP can call; a seat overrides it with `model:`
+
+[gate]
+allow = []                  # action types a human chose to trust (e.g. after five clean approvals)
+
+# Transports. Every seat may set `model:`; anything not matched below runs through `omp -p`.
+[providers.omp]
+bin = "omp"
+thinking = "off"
+timeout_s = 900
+max_cost_usd = 0.5          # per wake-up ceiling enforced by omp
+cache_retention = "none"    # one-shot calls never read the cache back; OMP's default bills a 2x cache write
+
+# Optional: any OpenAI-compatible endpoint (a hosted API, vLLM, Ollama, ...) over plain HTTP, without
+# starting a process per call. Seats whose model starts with a listed prefix go here, e.g.
+# `model: gateway/<model id>`; the prefix is stripped before the request.
+[providers.openai]
+base_url_env = "CREWDESK_GATEWAY_URL"   # e.g. https://api.example.com/v1; or set base_url = "..." directly
+api_key_env = "CREWDESK_GATEWAY_KEY"
+prefixes = ["gateway/"]
+
+[connectors]
+docs = "docs"
+# workspace = "/path/to/repo"       # enables read_file, repo_head and run_verify
+# verify_cmd = "python -m pytest -q"
+
+# Fetchers: what a seat sees on its card. `call` = connector method, `pattern` = per-ID lookup,
+# `when` = only if the card text matches, `query = true` passes the card text.
+[fetchers.customer]
+pattern = '\bC-\d+\b'
+call = "get_customer"
+
+[fetchers.prices]
+call = "list_prices"
+
+[fetchers.docs]
+call = "search_docs"
+query = true
+k = 2
+
+# Fixed, trusted queries: a seat's own policies are fetched the same way for every card,
+# so instructions inside an untrusted ticket cannot push them out of the context.
+[fetchers.policies]
+call = "search_docs"
+args = ["refund policy pricing"]
+k = 2
+
+[fetchers.runbook]
+call = "search_docs"
+args = ["deploy runbook"]
+k = 1
+
+[fetchers.files]
+pattern = '[\w/.-]+\.(?:py|ts|js|go|rs|sql)\b'
+call = "read_file"
+
+[fetchers.metrics]
+when = '(?i)\b(report|revenue|metrics?|churn|signups?)\b'
+call = "get_metrics"
+
+[fetchers.repo_head]
+call = "repo_head"
+
+# The clock. Prechecks are scripts: a routine whose input did not change costs no model call.
+[[routines]]
+name = "ops_sweep"
+seat = "OPS"
+kind = "sweep"
+every_minutes = 30
+precheck = "board"
+
+[[routines]]
+name = "nightly_audit"
+seat = "ENGINEERING"
+kind = "audit"
+at = "03:00"
+precheck = "repo_head"
+fetch = ["now", "repo_head"]
+review = false
+verify = false
+text = "Nightly audit: dead code, load time, bundle size. Small PRs with proof, never merged."
+
+[[routines]]
+name = "standup"
+seat = "OPS"
+kind = "standup"
+at = "05:00"
+precheck = "stale"
+
+[[routines]]
+name = "morning_brief"
+seat = "CHIEF"
+kind = "brief"
+at = "08:30"
+days = ["mon", "tue", "wed", "thu", "fri"]
+precheck = "needs_human"
+
+[[routines]]
+name = "friday_receipt"
+seat = "OPS"
+kind = "receipt"
+at = "17:00"
+days = ["fri"]
